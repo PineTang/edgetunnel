@@ -138,6 +138,8 @@
 
 ### DoH IPv4 直连与部署验证
 
+使用 Workers 自动部署时，推送后可在 Worker 的「部署」页核对生产版本对应的 Git 提交。若未出现新记录，请在「设置 → 构建」中检查 GitHub 授权、生产分支和构建监视路径。
+
 当前 `_worker.js` 默认对所有目标 TCP 直连启用 IPv4 模式，无需额外开启 `PRELOAD_RACE_DIAL`，Pages 域名可继续托管在 Cloudflare：
 
 - 域名通过 `https://cloudflare-dns.com/dns-query` 查询 A 记录，按 `TCP_CONCURRENT_DIAL` 分批尝试全部有效 IPv4；IPv4 字面量直接连接。原始 TLS 数据保持透传。
