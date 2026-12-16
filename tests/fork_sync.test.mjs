@@ -5,6 +5,8 @@ import test from 'node:test';
 import { webcrypto } from 'node:crypto';
 
 const source = readFileSync(new URL('../_worker.js', import.meta.url), 'utf8');
+const changelog = readFileSync(new URL('../CHANGELOG', import.meta.url), 'utf8');
+const upstreamVersion = changelog.match(/^## \[\d+\.\d+\.(\d{14})\]/m)[1];
 const uuid = '90cd4a77-141a-43c9-991b-08263cfe9c10';
 
 function runtime(fetch = async () => { throw new Error('Unexpected network request'); }) {
@@ -19,7 +21,7 @@ function runtime(fetch = async () => { throw new Error('Unexpected network reque
   context.反代参数获取 = async () => ({});
   context.处理WS请求 = async (_request, _uuid, _url, proxy) => new Response(`ws:${proxy.DoHIPv4Only}`);
   context.处理gRPC请求 = async (_request, _uuid, proxy) => new Response(`grpc:${proxy.DoHIPv4Only}`);
-  context.处理叉HTTP请求 = async (_request, _uuid, proxy) => new Response(`xhttp:${proxy.DoHIPv4Only}`);
+  context.处理埃克斯HTTP请求 = async (_request, _uuid, proxy) => new Response(`xhttp:${proxy.DoHIPv4Only}`);
   return context;
 }
 
@@ -53,7 +55,28 @@ test('version API returns the numeric upstream version', async () => {
   const context = runtime();
   const response = await context.worker.fetch(request(`/version?uuid=${uuid}`, {}, 'GET'), { ADMIN: 'test', UUID: uuid }, {});
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { Version: 20261124194656 });
+  assert.deepEqual(await response.json(), { Version: Number(upstreamVersion) });
+});
+
+test('homepage text rewrites discard stale encoding and size headers', async () => {
+  const context = runtime(async url => new Response(`页面 ${url}`, {
+    status: 503,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Encoding': 'gzip',
+      'Content-Length': '1000',
+      'Transfer-Encoding': 'chunked',
+      'Retry-After': '60',
+    },
+  }));
+  const env = { ADMIN: 'test', UUID: uuid, URL: 'www.example.org' };
+  const response = await context.worker.fetch(request('/?lang=zh', {}, 'GET'), env, {});
+  assert.equal(response.status, 503);
+  assert.equal(await response.text(), '页面 https://node.example/?lang=zh');
+  assert.equal(response.headers.get('Retry-After'), '60');
+  for (const name of ['Content-Encoding', 'Content-Length', 'Transfer-Encoding']) {
+    assert.equal(response.headers.has(name), false);
+  }
 });
 
 test('generated XHTTP padding matches the inbound header and query identifiers', () => {
@@ -67,10 +90,11 @@ test('generated XHTTP padding matches the inbound header and query identifiers',
   const inHeader = request('/', { [header]: `https://padding.example/?${key}=${padding}` });
   const inQuery = request(`/?${key}=${padding}`);
   for (const req of [inHeader, inQuery]) {
-    assert.equal(context.提取叉HTTPPadding值(req, header, key), padding);
-    assert.equal(context.校验叉HTTPPadding(req, header, key), true);
+    assert.equal(context.校验埃克斯HTTP填充(req, header, key), true);
   }
-  assert.equal(context.校验叉HTTPPadding(request('/', { [header]: 'a' }), header, key), false);
+  for (const req of [request('/', { [header]: `https://padding.example/?${key}=a` }), request(`/?${key}=a`)]) {
+    assert.equal(context.校验埃克斯HTTP填充(req, header, key), false);
+  }
 });
 
 test('subscription requests carry the upstream UID/version and preserve optional defaults', async () => {
@@ -88,7 +112,7 @@ test('subscription requests carry the upstream UID/version and preserve optional
   for (const { url, options } of calls) {
     const expectedUID = url.includes('default.example') ? '000000' : uid;
     assert.equal(options.headers['User-Agent'],
-      `v2rayN/edgetunnel (https://github.com/cmliu/edgetunnel) Uid/0x${expectedUID} Version/20261124194656`);
+      `v2rayN/edgetunnel (https://github.com/cmliu/edgetunnel) Uid/0x${expectedUID} Version/${upstreamVersion}`);
   }
 });
 
